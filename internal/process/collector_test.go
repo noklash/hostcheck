@@ -6,9 +6,13 @@ import (
 )
 
 func TestCollect(t *testing.T) {
-	processes, err := Collect()
+	processes, processErrors, err := Collect()
 	if err != nil {
 		t.Fatalf("Collect() error = %v", err)
+	}
+
+	for _, processError := range processErrors {
+		t.Logf("partial process collection: %v", processError)
 	}
 
 	if len(processes) == 0 {

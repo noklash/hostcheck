@@ -66,7 +66,7 @@ func main() {
 }
 
 func collectSelf(pid int64) (process.Memory, error) {
-	processes, err := process.Collect()
+	processes, _, err := process.Collect()
 	if err != nil {
 		return process.Memory{}, err
 	}

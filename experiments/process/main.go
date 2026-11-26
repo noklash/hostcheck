@@ -8,12 +8,12 @@ import (
 )
 
 func main() {
-	processes, err := process.Collect()
+	processes, processErrors, err := process.Collect()
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	fmt.Printf("processes=%d\n", len(processes))
+	fmt.Printf("processes=%d partial_errors=%d\n", len(processes), len(processErrors))
 
 	for i, p := range processes {
 		if i >= 20 {

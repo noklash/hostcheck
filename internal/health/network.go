@@ -56,6 +56,17 @@ func EvaluateNetworkInterface(
 	}
 
 	if observed == nil {
+		if err := networkObservation.InterfaceError(policy.Name); err != nil {
+			return Assessment{
+				Subject:      "network_interface",
+				Availability: Unassessable,
+				Reason: fmt.Sprintf(
+					"an expected network interface could not be observed: %v",
+					err,
+				),
+			}, nil
+		}
+
 		return Assessment{
 			Subject:      "network_interface",
 			Availability: Assessable,
@@ -210,6 +221,17 @@ func EvaluateNetworkRoute(
 	}
 
 	if expectedInterface == nil {
+		if err := networkObservation.InterfaceError(policy.InterfaceName); err != nil {
+			return Assessment{
+				Subject:      "network_route",
+				Availability: Unassessable,
+				Reason: fmt.Sprintf(
+					"the interface required by an expected network route could not be observed: %v",
+					err,
+				),
+			}, nil
+		}
+
 		return Assessment{
 			Subject:      "network_route",
 			Availability: Assessable,
