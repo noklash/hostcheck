@@ -48,24 +48,6 @@ func readRequiredUint(name, field string) (uint64, error) {
 	return n, nil
 }
 
-func readOptionalUint(name, field string) (*uint64, error) {
-	value, err := readInterfaceFile(name, field)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EINVAL) {
-			return nil, nil
-		}
-
-		return nil, fmt.Errorf("read optional %s/%s: %w", name, field, err)
-	}
-
-	n, err := strconv.ParseUint(value, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("parse %s/%s value %q: %w", name, field, value, err)
-	}
-
-	return &n, nil
-}
-
 func readOptionalString(name, field string) (*string, error) {
 	value, err := readInterfaceFile(name, field)
 	if err != nil {
@@ -81,6 +63,38 @@ func readOptionalString(name, field string) (*string, error) {
 	}
 
 	return &value, nil
+}
+
+// readOptionalSpeed reads the link speed reported by the kernel.
+//
+// Linux reports -1 when the speed is unknown or not applicable. This is
+// common for virtual, loopback, and down interfaces. A non-positive speed
+// is therefore an absent observation, not a collection failure.
+func readOptionalSpeed(name string) (*uint64, error) {
+	value, err := readInterfaceFile(name, "speed")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EINVAL) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("read optional %s/speed: %w", name, err)
+	}
+
+	return parseSpeed(name, value)
+}
+
+func parseSpeed(name, value string) (*uint64, error) {
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s/speed value %q: %w", name, value, err)
+	}
+
+	if n <= 0 {
+		return nil, nil
+	}
+
+	speed := uint64(n)
+	return &speed, nil
 }
 
 func ReadInterface(name string) (Interface, error) {
@@ -113,7 +127,7 @@ func ReadInterface(name string) (Interface, error) {
 		return Interface{}, err
 	}
 
-	speed, err := readOptionalUint(name, "speed")
+	speed, err := readOptionalSpeed(name)
 	if err != nil {
 		return Interface{}, err
 	}

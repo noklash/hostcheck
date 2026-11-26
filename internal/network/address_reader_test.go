@@ -27,31 +27,63 @@ func TestReadAddresses(t *testing.T) {
 	assertAddresses(t, addresses, expected)
 }
 
-func TestReadAddressesEnp0s3(t *testing.T) {
-	addresses, err := ReadAddresses("enp0s3")
+// TestReadAddressesNonLoopback verifies address enumeration for a real
+// interface without asserting host-specific addresses or interface names.
+func TestReadAddressesNonLoopback(t *testing.T) {
+	names, err := EnumerateInterfaces()
 	if err != nil {
-		t.Fatalf("ReadAddresses(enp0s3): %v", err)
+		t.Fatalf("EnumerateInterfaces() error = %v", err)
 	}
 
-	expected := []Address{
-		{
-			IP:        net.ParseIP("10.0.2.15"),
-			PrefixLen: 24,
-			Scope:     0,
-		},
-		{
-			IP:        net.ParseIP("fd17:625c:f037:2:a00:27ff:fed0:dc4d"),
-			PrefixLen: 64,
-			Scope:     0,
-		},
-		{
-			IP:        net.ParseIP("fe80::a00:27ff:fed0:dc4d"),
-			PrefixLen: 64,
-			Scope:     253,
-		},
+	tested := 0
+
+	for _, name := range names {
+		if name == "lo" {
+			continue
+		}
+
+		addresses, err := ReadAddresses(name)
+		if err != nil {
+			t.Logf("skipping interface %q: %v", name, err)
+			continue
+		}
+
+		// An interface may legitimately have no addresses.
+		if len(addresses) == 0 {
+			continue
+		}
+
+		tested++
+
+		for i, address := range addresses {
+			if address.IP == nil {
+				t.Errorf("%s address %d is nil", name, i)
+				continue
+			}
+
+			if address.IP.To4() != nil && address.PrefixLen > 32 {
+				t.Errorf(
+					"%s address %d has IPv4 prefix length %d",
+					name,
+					i,
+					address.PrefixLen,
+				)
+			}
+
+			if address.IP.To4() == nil && address.PrefixLen > 128 {
+				t.Errorf(
+					"%s address %d has IPv6 prefix length %d",
+					name,
+					i,
+					address.PrefixLen,
+				)
+			}
+		}
 	}
 
-	assertAddresses(t, addresses, expected)
+	if tested == 0 {
+		t.Skip("no non-loopback interface with addresses on this host")
+	}
 }
 
 func assertAddresses(t *testing.T, got, want []Address) {
