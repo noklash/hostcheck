@@ -13,7 +13,9 @@ Last updated: 2026-11-26.
 
 **Phase 0 — Repository assessment and baseline stabilization: complete.**
 
-**Phase 1 — Continuous monitoring engine: next.**
+**M1 — Continuous monitoring engine: complete.**
+
+**M2 — Configuration and state model: next.**
 
 The product direction is a modular monolith: one binary, one systemd service,
 one local dashboard, local SQLite storage, and no dependency on a cloud account
@@ -27,25 +29,45 @@ or an external AI service.
 | Commit assessed | `dccdbfa4b018b7380b11fc8cf6e0d9e564a5a5c7` |
 | Go toolchain | `go1.26.8 linux/amd64` |
 | Module Go version | `go 1.25.0` |
-| Go files | 97 |
-| Test functions | 135 |
-| README | 1,879 lines |
-| Subsystem documentation | 7,181 lines across 7 documents |
 
 ## Completed milestones
 
 ### M0 — Baseline stabilization
 
-Scope:
-
 - Corrected link-speed collection for interfaces that report `-1` in
-  `/sys/class/net/<name>/speed`. Linux uses `-1` to mean "unknown or not
-  applicable"; Hostcheck previously treated it as a parse failure and aborted
-  the entire network observation.
-- Removed host-specific assertions from the default test suite. Tests that
-  previously required interfaces such as `enp0s3` or routes such as
-  `10.0.2.0/24` now assert invariants and skip when the fixture is absent.
-- Added unit coverage for speed parsing, including the `-1` case.
+  `/sys/class/net/<name>/speed`.
+- Removed host-specific assertions from the default test suite.
+- Added unit coverage for speed parsing.
+- Produced the Phase 0 assessment, target architecture, initial ADRs, and
+  testing strategy.
+
+### M1 — Continuous monitoring engine
+
+Implemented:
+
+- `internal/sampler`: fixed-interval sampling loop with context cancellation,
+  immediate first sample, interval overrun counting, and atomic statistics.
+- CPU utilization derived from consecutive `/proc/stat` samples. Counter
+  regressions, zero deltas, and missing observations produce an explicit
+  unavailable state, never zero.
+- Process CPU sampling integrated into the host observation path. Process
+  identity is PID plus start time, so PID reuse is not treated as an accounting
+  interval.
+- Per-element failure containment:
+  - an unreadable process is skipped and recorded in
+    `Snapshot.PartialErrors`;
+  - an unreadable network interface is skipped and recorded in
+    `Network.Errors`;
+  - a health policy for an interface that could not be observed is now
+    unassessable rather than critical.
+- Context-aware host collection entry point, `host.CollectContext`.
+- `hostcheck watch` diagnostic mode with human-readable and newline-delimited
+  JSON output. The one-shot CLI remains the default.
+- Tests for scheduling, cancellation, CPU counter resets, PID reuse, process
+  counter regressions, partial collection, and watch formatting.
+- Benchmarks for live collection, process usage derivation, and sampler
+  overhead. Results are in `docs/engineering/performance.md`.
+- Architecture documentation in `docs/architecture/monitoring-engine.md`.
 
 Evidence:
 
@@ -54,51 +76,42 @@ go test ./...          PASS
 go test -race ./...    PASS
 go vet ./...           PASS
 go build ./...         PASS
+go run ./cmd/hostcheck --json
+  status=ok, coverage=complete
+go run ./cmd/hostcheck watch --interval 1s (short manual run)
+  samples emitted, graceful SIGINT shutdown
 ```
-
-Known limitation after M0: several network tests are integration checks against
-the live host. On a host without the historical development-VM fixtures they
-skip instead of validating the corresponding kernel behavior. Synthetic
-fixtures and explicit integration-test gating are part of the testing strategy.
 
 ## Outstanding work
 
-1. Continuous sampling engine with configurable interval and graceful shutdown.
-2. CPU utilization and process CPU utilization derived across samples.
-3. Partial-collection semantics for individual interfaces and processes.
-4. Configuration model and validation.
-5. SQLite persistence, migrations, retention, and aggregation.
-6. systemd service, installation, upgrade, and uninstallation.
-7. HTTP server, JSON API, SSE stream, and embedded web application.
-8. Event detection, incident lifecycle, and notifications.
-9. Security hardening: localhost binding, authentication, CSRF, audit log.
-10. Packaging, CI, benchmarks, and operational documentation.
+1. Configuration model, validation, and `config validate` command.
+2. Health policy loading from configuration, including CPU utilization.
+3. SQLite persistence, migrations, retention, and historical queries.
+4. systemd service, installation, upgrade, and uninstallation.
+5. HTTP server, JSON API, SSE stream, and embedded web application.
+6. Event detection, incident lifecycle, and notifications.
+7. Security hardening: localhost binding, authentication, CSRF, audit log.
+8. Context-aware individual readers so a blocked kernel read can be canceled.
+9. Packaging, CI, and operational documentation.
 
 ## Known limitations
 
-- `host.Collect` is one-shot and sequential. It has no context, no per-subsystem
-  timeout, and no per-element error containment.
-- `network.ReadNetwork` fails the whole network observation if one interface
-  cannot be read. `process.Collect` fails the whole process observation if one
-  non-vanishing process cannot be read.
-- The host snapshot contains raw process observations but not process CPU
-  samples. `process.Sample`, `process.DeltaSamples`, and
-  `process.Utilization` exist but are not integrated.
-- CPU utilization policy exists in `internal/health/cpu.go` but is not reachable
-  from `health.SnapshotPolicy`; single-snapshot CPU utilization is therefore
-  not evaluated.
-- Network interface statistics are collected by `network.ReadStatistics` but
-  are not part of `network.Network` or the host snapshot.
-- Filesystem observation covers one path, defaulting to `/`. Mount enumeration
-  and per-mount policy are not implemented.
-- There is no daemon, configuration file, persistent store, HTTP interface, web
-  application, event model, incident model, notification channel, or service
-  installer.
-- The CLI parses global flags only and has no administrative subcommands.
-- There are no benchmarks, no CI pipeline, and no packaging metadata in the
-  repository.
-- Several network tests depend on live kernel state. They are now honest about
-  skipping, but they do not yet exercise deterministic synthetic interfaces.
+- Sampling uses `time.Ticker`; a collector slower than the interval consumes
+  the pending tick immediately and increments the overrun counter.
+- `publish` is synchronous. A slow publisher delays subsequent samples. The
+  future store and SSE publishers must use bounded, non-blocking paths.
+- `CollectContext` checks cancellation between subsystems. Individual readers
+  still use blocking syscalls and are not interruptible.
+- CPU utilization is available in `sampler.Sample` but is not yet evaluated by
+  the health engine. `health.CPUUtilizationPolicy` remains unreachable.
+- `USER_HZ` is assumed to be 100. Environments with a different clock ticks
+  value are not handled.
+- Filesystem observation still covers one path.
+- There is no configuration file, persistent store, HTTP interface, web
+  application, event model, incident model, or service installer.
+- Several network tests are live-host integration checks. They skip when a
+  fixture is absent rather than validating synthetic sysfs/route fixtures.
+- There is no CI, packaging, or release process.
 
 ## Architectural decisions
 
@@ -113,7 +126,7 @@ fixtures and explicit integration-test gating are part of the testing strategy.
 
 ## Test and validation status
 
-Last validated on 2026-11-26 against commit `dccdbfa` plus M0 changes.
+Last validated on 2026-11-26 against the M1 working tree.
 
 | Check | Result |
 | --- | --- |
@@ -122,46 +135,44 @@ Last validated on 2026-11-26 against commit `dccdbfa` plus M0 changes.
 | `go test -race ./...` | Pass |
 | `go vet ./...` | Pass |
 | `go build ./...` | Pass |
-| Real host smoke test (`go run ./cmd/hostcheck --json`) | Pass (`status=ok`, `coverage=complete`) |
+| One-shot JSON smoke test | Pass (`status=ok`, `coverage=complete`) |
+| Watch mode smoke test | Pass (samples emitted, clean SIGINT shutdown) |
+| Benchmarks | Recorded in `docs/engineering/performance.md` |
 | Installation test | Not applicable yet |
 | Upgrade test | Not applicable yet |
-| Load / resource test | Not yet performed |
+| Load / long-duration test | Not yet performed |
 
 ## Next implementation milestone
 
-**M1 — Continuous monitoring engine.**
+**M2 — Configuration and state model.**
 
 Deliverables:
 
-- `internal/sampler`: fixed-interval sampling loop with context cancellation,
-  monotonic scheduling, bounded collection, and graceful shutdown.
-- CPU utilization derived from consecutive `/proc/stat` samples, with counter
-  reset and regression handling.
-- Process CPU sampling integrated into the host observation path without
-  changing the one-shot CLI contract.
-- Per-collector and per-element failure containment so one unavailable
-  interface or process does not erase the rest of the observation.
-- A `hostcheck watch` (or equivalent) diagnostic mode that prints samples to
-  stdout. The default `hostcheck` one-shot behavior remains unchanged.
-- Tests for scheduling, cancellation, counter resets, PID reuse, partial
-  collection, and utilization math.
-- Benchmarks for CPU, process, and network collection.
-- Documentation of the sampling and derivation semantics.
+- `internal/config`: TOML loading, defaults, validation, and explicit types for
+  sampling, health policies, server bind address, and retention.
+- `hostcheck config validate` and `hostcheck config show` commands.
+- CLI and sampler wired to validated configuration without changing default
+  one-shot behavior.
+- Health policies loaded from configuration, including CPU utilization across
+  samples.
+- A stable configuration schema with an explicit version and documented
+  defaults.
+- Tests for defaults, malformed files, invalid thresholds, unknown keys, and
+  file permissions.
+- Documentation: configuration reference and lifecycle notes.
 
 Acceptance criteria:
 
-1. Sampling runs at the configured interval with no unbounded goroutines and
-   stops promptly on context cancellation.
-2. CPU utilization is computed only from valid deltas; a counter reset yields an
-   unavailable measurement, never zero.
-3. A failed interface or process read does not delete successful observations
-   from the same sample, and the failure is represented explicitly.
-4. Process identity is protected by PID plus start time.
-5. `go test ./...`, `go test -race ./...`, `go vet ./...`, and `go build ./...`
+1. A default configuration can be generated and validated.
+2. Invalid configuration fails with a key-specific error and a non-zero exit
+   code.
+3. Unknown keys are rejected.
+4. Thresholds, interval, and bind address are validated with explicit bounds.
+5. The one-shot CLI and its exit codes are unchanged.
+6. CPU utilization can be evaluated by the health engine when a policy is
+   configured and a previous sample exists.
+7. `go test ./...`, `go test -race ./...`, `go vet ./...`, and `go build ./...`
    pass.
-6. The one-shot CLI output and exit-code contract are unchanged.
-7. Measured overhead is recorded for an idle host and a representative busy
-   host.
 
 ## Working rules
 

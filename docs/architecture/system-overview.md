@@ -64,11 +64,12 @@ Current packages:
 - `internal/process`: process statistics and memory from `/proc/<pid>`.
 - `internal/network`: interfaces, addresses, routes, multipath, statistics.
 
-### Sampling engine (planned)
+### Sampling engine (implemented)
 
 The sampler owns time. It collects at a configured interval, holds the previous
-sample needed for delta-based measurements, applies per-collector timeouts,
-preserves partial results, and stops cleanly on context cancellation.
+sample needed for delta-based measurements, preserves partial results, and
+stops cleanly on context cancellation. Per-collector timeouts are not yet
+implemented because the current readers use blocking syscalls.
 
 It is independent of the HTTP server. A dashboard failure cannot stop host
 monitoring.

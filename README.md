@@ -226,6 +226,17 @@ go run ./cmd/hostcheck --json
 
 These commands execute the one-shot application against the Linux host on which they run.
 
+### Continuous diagnostic sampling
+
+```bash
+go run ./cmd/hostcheck watch --interval 5s
+go run ./cmd/hostcheck watch --json
+```
+
+`watch` samples the host repeatedly and derives CPU and process utilization from consecutive observations. The first sample has no utilization because there is no previous counter reading. Stop it with Ctrl-C.
+
+Human output is one line per sample. `--json` writes newline-delimited JSON. `watch` is a diagnostic interface, not yet the installable service; see [`docs/architecture/monitoring-engine.md`](docs/architecture/monitoring-engine.md).
+
 ---
 
 ## V1 Application
