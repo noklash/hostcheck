@@ -16,10 +16,24 @@ V1 focuses on reliable host observation, explicit health semantics, transparent 
 
 Continuous monitoring, exporters, dashboards, orchestration integrations, remote collection, and automatic remediation remain outside the current V1 scope.
 
+## Platform transition status
+
+Hostcheck is beginning a transition from a one-shot CLI into a self-hosted Linux infrastructure monitoring and reliability platform: a continuously running systemd service, local SQLite storage, an HTTP API, and an embedded web dashboard.
+
+The current code remains a one-shot application. The target architecture, assessment, and implementation roadmap are tracked in:
+
+* [`DEVELOPMENT.md`](DEVELOPMENT.md) — current phase, milestones, limitations, validation status.
+* [`docs/engineering/phase-0-assessment.md`](docs/engineering/phase-0-assessment.md) — baseline assessment and technical debt.
+* [`docs/architecture/system-overview.md`](docs/architecture/system-overview.md) — target architecture.
+* [`docs/decisions/`](docs/decisions/README.md) — architecture decision records.
+
+Documentation distinguishes implemented, partial, and planned behavior. The sections below describe the current implementation unless they explicitly say otherwise.
+
 ---
 
 ## Table of Contents
 
+* [Platform transition status](#platform-transition-status)
 * [Objective](#objective)
 * [Current State](#current-state)
 * [Quick Start](#quick-start)
@@ -1303,6 +1317,14 @@ go run ./cmd/hostcheck --json
 ```
 
 The human-readable and JSON representations should describe the same underlying health result.
+
+Some network tests are live-host integration checks. They assert invariants and skip when a particular interface or route is absent, so the default suite is portable across supported Linux hosts. They are not a substitute for the synthetic fixtures and explicitly gated integration suite described in [`docs/engineering/testing-strategy.md`](docs/engineering/testing-strategy.md).
+
+Run the race detector:
+
+```bash
+go test -race ./...
+```
 
 ### Development validation sequence
 
